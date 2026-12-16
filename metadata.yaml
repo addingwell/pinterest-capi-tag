@@ -1,6 +1,8 @@
 homepage: "https://www.addingwell.com"
 documentation: "https://docs.addingwell.com/pinterest-capi/benefits"
 versions:
+  - sha: e1e67242dce958a166d46064e66abcc5d2cdf44d
+    changeNotes: Align with Conversions API v5. User data is normalized before hashing, standard event names are sent in lowercase, valid custom event names are kept (others sent as custom), contact/submit_application/find_location are no longer remapped, more GA4 events mapped to Pinterest events (view_item, begin_checkout, add_payment_info, add_to_wishlist, add_shipping_info, select_item, select_promotion, view_promotion), all API events in the Standard list, Test request accepts a variable, pixel fixes (ed[event_id], Pinterest Tag event names, ad[uaFullVersion]), no pixel in test mode or for app action sources, empty pixel name in the override mapping falls back to the default, crash fixes on unexpected event data.
   - sha: e07eb3676f304aeb1e34ba9b7f48b674d3a66278
     changeNotes: Fix full_version_list data
   - sha: db265ffcf10edb6aa5208c90041622104dd5b093

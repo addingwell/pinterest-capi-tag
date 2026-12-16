@@ -84,6 +84,58 @@ ___TEMPLATE_PARAMETERS___
               {
                 "value": "watch_video",
                 "displayValue": "watch_video"
+              },
+              {
+                "value": "add_payment_info",
+                "displayValue": "add_payment_info"
+              },
+              {
+                "value": "add_to_wishlist",
+                "displayValue": "add_to_wishlist"
+              },
+              {
+                "value": "app_install",
+                "displayValue": "app_install"
+              },
+              {
+                "value": "app_open",
+                "displayValue": "app_open"
+              },
+              {
+                "value": "contact",
+                "displayValue": "contact"
+              },
+              {
+                "value": "customize_product",
+                "displayValue": "customize_product"
+              },
+              {
+                "value": "find_location",
+                "displayValue": "find_location"
+              },
+              {
+                "value": "initiate_checkout",
+                "displayValue": "initiate_checkout"
+              },
+              {
+                "value": "schedule",
+                "displayValue": "schedule"
+              },
+              {
+                "value": "start_trial",
+                "displayValue": "start_trial"
+              },
+              {
+                "value": "submit_application",
+                "displayValue": "submit_application"
+              },
+              {
+                "value": "subscribe",
+                "displayValue": "subscribe"
+              },
+              {
+                "value": "view_content",
+                "displayValue": "view_content"
               }
             ],
             "simpleValueType": true,
@@ -196,11 +248,53 @@ ___TEMPLATE_PARAMETERS___
     ]
   },
   {
-    "type": "CHECKBOX",
+    "type": "SELECT",
     "name": "testMode",
-    "checkboxText": "Test request",
+    "displayName": "Test request",
+    "macrosInSelect": true,
+    "selectItems": [
+      {
+        "value": "false",
+        "displayValue": "No"
+      },
+      {
+        "value": "true",
+        "displayValue": "Yes"
+      }
+    ],
     "simpleValueType": true,
-    "help": "The events will not be recorded but the API will still return the same response messages. Use this mode to verify your requests are working and your events are constructed correctly."
+    "defaultValue": "false",
+    "help": "The events will not be recorded but the API will still return the same response messages. Use this mode to verify your requests are working and your events are constructed correctly. The pixel request is not sent in this mode. You can select a variable that returns true or false (for example based on the preview mode) instead of editing the tag. Tags saved with the previous checkbox keep working."
+  },
+  {
+    "type": "SELECT",
+    "name": "unmappedEventBehavior",
+    "displayName": "Events not accepted by the API",
+    "selectItems": [
+      {
+        "value": "passthrough",
+        "displayValue": "Send as is"
+      },
+      {
+        "value": "invalid_only",
+        "displayValue": "Send as is if it is a valid custom event name, otherwise as \"custom\" (default)"
+      },
+      {
+        "value": "custom",
+        "displayValue": "Always send as \"custom\""
+      }
+    ],
+    "simpleValueType": true,
+    "defaultValue": "invalid_only",
+    "help": "Pinterest accepts your own event names (advertiser-defined events) in addition to its standard names: letters, digits, \"_\" and \"-\" only, 100 characters maximum, and at most 15 per advertiser ID (they must also be defined with the advertiser-defined events endpoints). A GA4 event without a mapping would otherwise be sent unchanged, which can create a new event name for each of them or send an invalid name (for example one containing a dot or a space). \"Send as is if valid\" (default) keeps valid custom names and sends everything else as the standard \"custom\" event. \"Send as is\" sends every name unchanged. \"Always send as custom\" never creates advertiser-defined events. Names you set yourself in the override mapping or in the event name field are always sent as typed."
+  },
+  {
+    "type": "CHECKBOX",
+    "name": "useEventTimestamp",
+    "checkboxText": "Use the original event time",
+    "simpleValueType": true,
+    "defaultValue": false,
+    "help": "Use the timestamp of the incoming event (event_time, event_timestamp or timestamp) instead of the time the server received it. Only used when it is not in the future and is less than 7 days old; otherwise the current time is used. You can also override event_time in \"Server Event Data Override\"."
   },
   {
     "displayName": "Server Event Data Override",
@@ -515,6 +609,7 @@ ___TEMPLATE_PARAMETERS___
     "name": "overrideEventMapping",
     "displayName": "Override Event Mapping",
     "groupStyle": "ZIPPY_CLOSED",
+    "help": "Event Name is the incoming event name and Pinterest API Event Name the event name sent to the API. Pinterest Pixel Event Name is optional (for example Checkout, AddToCart, PageVisit, Signup, ViewCategory, ViewContent, Lead, Search, WatchVideo): when empty, the default pixel name is used. The pixel name applies to every event sent with that API event name, not only to the event of the row.",
     "subParams": [
       {
         "type": "SIMPLE_TABLE",
@@ -525,13 +620,23 @@ ___TEMPLATE_PARAMETERS___
             "defaultValue": "",
             "displayName": "Event Name",
             "name": "event",
-            "type": "TEXT"
+            "type": "TEXT",
+            "valueValidators": [
+              {
+                "type": "NON_EMPTY"
+              }
+            ]
           },
           {
             "defaultValue": "",
             "displayName": "Pinterest API Event Name",
             "name": "pinterestApiEventName",
-            "type": "TEXT"
+            "type": "TEXT",
+            "valueValidators": [
+              {
+                "type": "NON_EMPTY"
+              }
+            ]
           },
           {
             "defaultValue": "",
@@ -573,6 +678,8 @@ const isLoggingEnabled = determinateIsLoggingEnabled();
 const traceId = isLoggingEnabled ? getRequestHeader("trace-id") : undefined;
 
 const eventData = getAllEventData();
+// Only an array can be processed as a list of items.
+const items = getType(eventData.items) === "array" ? eventData.items : undefined;
 
 // Define keys to be hashed
 const keysToHash = [
@@ -598,32 +705,29 @@ const EVENT_NAME_MAPPINGS = {
   pay: "checkout",
   payment: "checkout",
   generate_lead: "lead",
-  submit_application: "lead",
-  contact: "lead",
   page_view: "page_visit",
   pageview: "page_visit",
   pagevisit: "page_visit",
   "gtm.dom": "page_visit",
   search: "search",
-  find_location: "search",
   sign_up: "signup",
   signup: "signup",
   completeregistration: "signup",
   viewcategory: "view_category",
-  viewcontent: "view_category",
+  viewcontent: "view_content",
   view_item_list: "view_category",
   watchvideo: "watch_video",
-  add_payment_info: "custom",
-  add_shipping_info: "custom",
-  add_to_wishlist: "custom",
-  begin_checkout: "custom",
+  add_payment_info: "add_payment_info",
+  add_shipping_info: "initiate_checkout",
+  add_to_wishlist: "add_to_wishlist",
+  begin_checkout: "initiate_checkout",
   refund: "custom",
   remove_from_cart: "custom",
-  select_item: "custom",
-  select_promotion: "custom",
+  select_item: "view_content",
+  select_promotion: "view_content",
   view_cart: "custom",
-  view_item: "page_visit",
-  view_promotion: "custom",
+  view_item: "view_content",
+  view_promotion: "view_content",
 };
 
 const EVENT_NAME_PIXEL_MAPPINGS = {
@@ -636,7 +740,46 @@ const EVENT_NAME_PIXEL_MAPPINGS = {
   view_category: "ViewCategory",
   watch_video: "WatchVideo",
   custom: "Custom",
+  add_payment_info: "AddPaymentInfo",
+  add_to_wishlist: "AddToWishList",
+  initiate_checkout: "InitiateCheckout",
+  subscribe: "Subscribe",
+  view_content: "ViewContent",
+  contact: "Contact",
+  customize_product: "CustomizeProduct",
+  find_location: "FindLocation",
+  schedule: "Schedule",
+  start_trial: "StartTrial",
+  submit_application: "SubmitApplication",
 };
+
+
+// Event names accepted by the Conversions API v5 (events-create, event_name).
+const API_EVENT_NAMES = [
+  "add_payment_info", "add_to_cart", "add_to_wishlist", "app_install", "app_open",
+  "checkout", "contact", "custom", "customize_product", "find_location",
+  "initiate_checkout", "lead", "page_visit", "schedule", "search", "signup",
+  "start_trial", "submit_application", "subscribe", "view_category",
+  "view_content", "watch_video",
+];
+
+const US_STATES = {
+  alabama: "al", alaska: "ak", arizona: "az", arkansas: "ar", california: "ca",
+  colorado: "co", connecticut: "ct", delaware: "de", "district of columbia": "dc",
+  florida: "fl", georgia: "ga", hawaii: "hi", idaho: "id", illinois: "il",
+  indiana: "in", iowa: "ia", kansas: "ks", kentucky: "ky", louisiana: "la",
+  maine: "me", maryland: "md", massachusetts: "ma", michigan: "mi", minnesota: "mn",
+  mississippi: "ms", missouri: "mo", montana: "mt", nebraska: "ne", nevada: "nv",
+  "new hampshire": "nh", "new jersey": "nj", "new mexico": "nm", "new york": "ny",
+  "north carolina": "nc", "north dakota": "nd", ohio: "oh", oklahoma: "ok",
+  oregon: "or", pennsylvania: "pa", "rhode island": "ri", "south carolina": "sc",
+  "south dakota": "sd", tennessee: "tn", texas: "tx", utah: "ut", vermont: "vt",
+  virginia: "va", washington: "wa", "west virginia": "wv", wisconsin: "wi", wyoming: "wy",
+};
+
+// ASCII whitespace and punctuation (accented letters are kept).
+const PUNCTUATION_NO_SPACE = "\t\n\r!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+const PUNCTUATION = " " + PUNCTUATION_NO_SPACE;
 
 const COOKIE_CLICK_ID = "_epik";
 let clickId = getCookieValues(COOKIE_CLICK_ID)[0] || eventData.click_id;
@@ -669,7 +812,7 @@ let event = {};
 event.event_name = getPinterestEventName(eventData.event_name);
 event.action_source = data.actionSource || 'web';
 event.event_source_url = (event.action_source === 'web') ? eventData.page_location : undefined;
-event.event_time = Math.round(getTimestampMillis() / 1000);
+event.event_time = getEventTime();
 event.event_id = eventData.event_id || generateEventId();
 event.partner_name = "ss-addingwell";
 
@@ -696,14 +839,14 @@ event.user_data.country = addressData.country;
 
 // ECOMMERCE DATA
 event.custom_data = {};
-event.custom_data.currency = eventData.currency || ((eventData.items && eventData.items[0]) ? eventData.items[0].currency : undefined);
-event.custom_data.value = (eventData.value) ? makeString(eventData.value) : getValueFromItems(eventData.items);
-event.custom_data.content_ids = getContentIdsFromItems(eventData.items);
-event.custom_data.content_name = (eventData.items && eventData.items.length === 1) ? eventData.items[0].item_name : undefined;
-event.custom_data.content_category = (eventData.items && eventData.items.length === 1) ? eventData.items[0].item_category : undefined;
-event.custom_data.content_brand = (eventData.items && eventData.items.length === 1) ? eventData.items[0].item_brand : undefined;
-event.custom_data.contents = getContentFromItems(eventData.items);
-event.custom_data.num_items = getItemsQuantity(eventData.items);
+event.custom_data.currency = eventData.currency || ((items && items[0]) ? items[0].currency : undefined);
+event.custom_data.value = (eventData.value) ? makeString(eventData.value) : getValueFromItems(items);
+event.custom_data.content_ids = getContentIdsFromItems(items);
+event.custom_data.content_name = (items && items.length === 1 && items[0]) ? items[0].item_name : undefined;
+event.custom_data.content_category = (items && items.length === 1 && items[0]) ? items[0].item_category : undefined;
+event.custom_data.content_brand = (items && items.length === 1 && items[0]) ? items[0].item_brand : undefined;
+event.custom_data.contents = getContentFromItems(items);
+event.custom_data.num_items = getItemsQuantity(items);
 if(eventData.transaction_id) {
   event.custom_data.order_id = makeString(eventData.transaction_id);
 }
@@ -770,6 +913,9 @@ if (event.user_data) {
       );
       if (hashedValue !== undefined) {
         event.user_data[key] = hashedValue;
+      } else {
+        // Nothing usable after normalization: never fall back to sending the raw value
+        event.user_data[key] = undefined;
       }
     }
   }
@@ -777,7 +923,10 @@ if (event.user_data) {
 
 const postBody = { data: [event] };
 
-if (data.testMode) {
+// The option can be a variable: accept true / "true" (tags saved with the old checkbox hold a boolean).
+const isTestMode = data.testMode === true || data.testMode === "true";
+
+if (isTestMode) {
   postUrl = postUrl + "?test=true";
 }
 
@@ -815,11 +964,12 @@ sendHttpRequest(
 
     if (statusCode >= 200 && statusCode < 300) {
 
-      if (!!data.sendPixelRequest) {
+      // The pixel is a browser event: only sent for the web action source, and not in test mode (it would record a real event).
+      if (!!data.sendPixelRequest && !isTestMode && event.action_source === "web") {
 
         let params = "?event=" + getPinterestPixelEventName(event.event_name) +
           addParam("tid", enc(data.tagId)) +
-          addParam("event_id", event.event_id);
+          addParam("ed[event_id]", event.event_id);
 
         if (event.custom_data) {
           params +=
@@ -830,36 +980,37 @@ sendHttpRequest(
             addParam("ed[search_query]", event.custom_data.search_string);
         }
 
-        if (eventData.items) {
-          for (var i = 0; i < eventData.items.length; i++) {
+        if (items) {
+          for (var i = 0; i < items.length; i++) {
+            const lineItem = items[i] || {};
             params +=
-              addParam("ed[line_items][" + i + "][product_name]", eventData.items[i].item_name) +
-              addParam("ed[line_items][" + i + "][product_id]", getContentIdFromItem(eventData.items[i])) +
-              addParam("ed[line_items][" + i + "][product_category]", eventData.items[i].item_category) +
-              addParam("ed[line_items][" + i + "][product_variant]", eventData.items[i].item_variant) +
-              addParam("ed[line_items][" + i + "][product_price]", eventData.items[i].price) +
-              addParam("ed[line_items][" + i + "][product_quantity]", eventData.items[i].quantity) +
-              addParam("ed[line_items][" + i + "][product_brand]", eventData.items[i].item_brand);
+              addParam("ed[line_items][" + i + "][product_name]", lineItem.item_name) +
+              addParam("ed[line_items][" + i + "][product_id]", getContentIdFromItem(lineItem)) +
+              addParam("ed[line_items][" + i + "][product_category]", lineItem.item_category) +
+              addParam("ed[line_items][" + i + "][product_variant]", lineItem.item_variant) +
+              addParam("ed[line_items][" + i + "][product_price]", lineItem.price) +
+              addParam("ed[line_items][" + i + "][product_quantity]", lineItem.quantity) +
+              addParam("ed[line_items][" + i + "][product_brand]", lineItem.item_brand);
           }
         }
 
         if (event.user_data) {
           params +=
             addParam("pd[epik]", event.user_data.click_id) +
-            addParam("pd[em]", event.user_data.em) +
-            addParam("pd[ph]", event.user_data.ph) +
-            addParam("pd[ge]", event.user_data.ge) +
-            addParam("pd[db]", event.user_data.db) +
-            addParam("pd[ln]", event.user_data.ln) +
-            addParam("pd[fn]", event.user_data.fn) +
-            addParam("pd[ct]", event.user_data.ct) +
-            addParam("pd[st]", event.user_data.st) +
-            addParam("pd[zp]", event.user_data.zp) +
-            addParam("pd[country]", event.user_data.country) +
-            addParam("pd[external_id]", event.user_data.external_id);
+            addParam("pd[em]", pd(event.user_data.em)) +
+            addParam("pd[ph]", pd(event.user_data.ph)) +
+            addParam("pd[ge]", pd(event.user_data.ge)) +
+            addParam("pd[db]", pd(event.user_data.db)) +
+            addParam("pd[ln]", pd(event.user_data.ln)) +
+            addParam("pd[fn]", pd(event.user_data.fn)) +
+            addParam("pd[ct]", pd(event.user_data.ct)) +
+            addParam("pd[st]", pd(event.user_data.st)) +
+            addParam("pd[zp]", pd(event.user_data.zp)) +
+            addParam("pd[country]", pd(event.user_data.country)) +
+            addParam("pd[external_id]", pd(event.user_data.external_id));
         }
 
-        if(eventData.screen_resolution) {
+        if(getType(eventData.screen_resolution) === "string") {
           if(eventData.screen_resolution.split('x').length == 2) {
              params +=
                addParam("ad[sw]", eventData.screen_resolution.split('x')[0]) +
@@ -880,9 +1031,7 @@ sendHttpRequest(
             addParam("ad[platform]", eventData.client_hints.platform) +
             addParam("ad[platformVersion]", eventData.client_hints.platform_version);
 
-            if(eventData.client_hints.full_version_list && eventData.client_hints.full_version_list.length > 0) {
-              params += addParam("ad[uaFullVersion]", eventData.client_hints.full_version_list[0].version);
-            }
+            params += addParam("ad[uaFullVersion]", getFullVersion(eventData.client_hints.full_version_list));
         }
 
         if (data.customDataList) {
@@ -912,6 +1061,7 @@ sendHttpRequest(
 // This function maps Google Analytics event names to Pinterest event names.
 function getPinterestEventName(gtmEventName) {
   let pinterestEventName;
+  gtmEventName = makeString(gtmEventName || "");
 
   if (data.eventType === "inherit") {
     // Check overwritten mapping first
@@ -927,9 +1077,20 @@ function getPinterestEventName(gtmEventName) {
       }
     }
 
-    pinterestEventName =
-      EVENT_NAME_MAPPINGS[gtmEventName.trim().toLowerCase()] || gtmEventName;
-    return pinterestEventName;
+    const normalizedName = gtmEventName.trim().toLowerCase();
+    pinterestEventName = EVENT_NAME_MAPPINGS[normalizedName];
+    if (pinterestEventName) return pinterestEventName;
+
+    // Opt-in: names the API does not accept are sent as "custom" instead of as is.
+    const isStandard = API_EVENT_NAMES.indexOf(normalizedName) !== -1;
+    if (!isStandard) {
+      const behavior = data.unmappedEventBehavior || "invalid_only";
+      if (behavior === "custom") return "custom";
+      if (behavior === "invalid_only" && !isValidCustomEventName(gtmEventName)) return "custom";
+      return gtmEventName;
+    }
+    // Standard API names are lowercase.
+    return normalizedName;
   }
 
   return data.eventType === "standard"
@@ -939,25 +1100,19 @@ function getPinterestEventName(gtmEventName) {
 
 // This function maps Pinterest API event names to Pinterest Pixel event names.
 function getPinterestPixelEventName(pinterestApiEventName) {
-  let pinterestEventName;
+  let pinterestEventName =
+    EVENT_NAME_PIXEL_MAPPINGS[pinterestApiEventName] || pinterestApiEventName;
 
-  // Check overwritten mapping first
+  // Overwritten mapping first (the last row with a pixel name wins; an empty cell keeps the default name)
   if (data.mappingEvents && data.mappingEvents.length > 0) {
-    let overwrittenEvent;
     for (let i = 0; i < data.mappingEvents.length; i++) {
-      if (
-        data.mappingEvents[i].pinterestApiEventName === pinterestApiEventName
-      ) {
-        overwrittenEvent = data.mappingEvents[i];
+      const row = data.mappingEvents[i];
+      if (row && row.pinterestApiEventName === pinterestApiEventName && row.pinterestPixelEventName) {
+        pinterestEventName = row.pinterestPixelEventName;
       }
-    }
-    if (overwrittenEvent) {
-      return overwrittenEvent.pinterestPixelEventName;
     }
   }
 
-  pinterestEventName =
-    EVENT_NAME_PIXEL_MAPPINGS[pinterestApiEventName] || pinterestApiEventName;
   return pinterestEventName;
 }
 
@@ -966,34 +1121,90 @@ function isAlreadyHashed(input) {
 }
 
 function hashData(key, input) {
-  if (input == null || isAlreadyHashed(input)) {
-    return input;
-  }
+  if (input == null) return input;
+  // Already hashed: keep it, in the lowercase hex form used by Pinterest.
+  if (isAlreadyHashed(input)) return makeString(input).toLowerCase();
 
   input = makeString(input).trim().toLowerCase();
 
-  if (key === "ph") {
-    input = input
-      .split(" ")
-      .join("")
-      .split("-")
-      .join("")
-      .split("(")
-      .join("")
-      .split(")")
-      .join("")
-      .split("+")
-      .join("");
-  } else if (key === "ct") {
-    input = input.split(" ").join("");
-  }
+  input = normalizeForPinterest(key, input);
+  // Nothing left after normalization: do not hash an empty string.
+  if (!input) return undefined;
 
   return sha256Sync(input, { outputEncoding: "hex" });
 }
 
-// Function to hash a value and return as array
+// Keeps only the characters of `input` that are in `allowed`.
+function keepChars(input, allowed) {
+  let out = "";
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charAt(i);
+    if (allowed.indexOf(c) !== -1) out += c;
+  }
+  return out;
+}
+
+// Removes the characters of `input` that are in `removed`.
+function removeChars(input, removed) {
+  let out = "";
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charAt(i);
+    if (removed.indexOf(c) === -1) out += c;
+  }
+  return out;
+}
+
+// Pinterest normalization rules (events-create, user_data). `input` is already trimmed and lowercased.
+// Returns an empty string when nothing usable is left.
+function normalizeForPinterest(key, input) {
+  const DIGITS = "0123456789";
+  const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+
+  if (key === "ph") {
+    // Ignore any extension ("ext 5", "x5"): keep what comes before the first letter.
+    let end = 0;
+    while (end < input.length && LETTERS.indexOf(input.charAt(end)) === -1) end++;
+    // Digits only (country code + number), no leading zeros.
+    input = keepChars(input.substring(0, end), DIGITS);
+    while (input.length > 0 && input.charAt(0) === "0") input = input.substring(1);
+  } else if (key === "ge") {
+    if (input === "female" || input === "woman") input = "f";
+    else if (input === "male" || input === "man") input = "m";
+    else if (input === "non-binary" || input === "nonbinary" || input === "non_binary" || input === "non binary" || input === "nb") input = "n";
+  } else if (key === "db") {
+    // Expected YYYYMMDD. Only reformat unambiguous year-first dates (YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD).
+    const digits = keepChars(input, DIGITS);
+    const yearFirst = digits.length === 8 && (digits.substring(0, 2) === "19" || digits.substring(0, 2) === "20");
+    if (yearFirst) input = digits;
+  } else if (key === "ct") {
+    // Lowercase, without spaces or punctuation.
+    input = removeChars(input, PUNCTUATION);
+  } else if (key === "st") {
+    // Two-letter lowercase code; US state names are converted, other values are cleaned of spaces/punctuation.
+    const code = US_STATES[removeChars(input, PUNCTUATION_NO_SPACE)];
+    input = getType(code) === "string" ? code : removeChars(input, PUNCTUATION);
+  } else if (key === "country") {
+    input = removeChars(input, PUNCTUATION);
+  } else if (key === "zp") {
+    // Lowercase without spaces or dashes (UK/CA postcodes are alphanumeric); US ZIP+4 is cut to 5 digits.
+    input = removeChars(input, PUNCTUATION);
+    if (input.length === 9 && keepChars(input, DIGITS) === input) input = input.substring(0, 5);
+  }
+  return input;
+}
+
+// Function to hash a value (or each value of an array) and return as array
 function hashAndReturnAsArray(key, value) {
+  if (getType(value) === "array") {
+    const hashedValues = [];
+    value.forEach((v) => {
+      const h = hashData(key, v);
+      if (h !== undefined && h !== null) hashedValues.push(h);
+    });
+    return hashedValues.length ? hashedValues : undefined;
+  }
   const hashedValue = hashData(key, value);
+  if (hashedValue === undefined) return undefined;
   return [hashedValue];
 }
 
@@ -1017,16 +1228,32 @@ function getItemField(defaultField) {
   return result;
 }
 
+// Strings stay strings; null and undefined stay undefined (makeString would give "undefined").
+function toStr(value) {
+  return value === undefined || value === null ? undefined : makeString(value);
+}
+
+// Integer value, or undefined when the value is not a number.
+function toInteger(value) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const n = makeNumber(value);
+  return n === n ? Math.round(n) : undefined;
+}
+
 function getContentFromItems(items) {
   if (!items) return undefined;
   const idField = getItemField('item_id');
   const priceField = getItemField('price');
   const quantityField = getItemField('quantity');
   return items.map((item) => {
+    const it = item || {};
     return {
-      id: makeString(item[idField]),
-      item_price: makeString(item[priceField]),
-      quantity: item[quantityField],
+      id: toStr(it[idField]),
+      item_price: toStr(it[priceField]),
+      quantity: toInteger(it[quantityField]),
+      item_name: toStr(it.item_name),
+      item_category: toStr(it.item_category),
+      item_brand: toStr(it.item_brand),
     };
   });
 }
@@ -1034,9 +1261,12 @@ function getContentFromItems(items) {
 function getContentIdsFromItems(items) {
   if (!items) return undefined;
   const idField = getItemField('item_id');
-  return items.map((item) => {
-    return makeString(item[idField]);
+  const ids = [];
+  items.forEach((item) => {
+    const id = toStr((item || {})[idField]);
+    if (id !== undefined) ids.push(id);
   });
+  return ids;
 }
 
 function getContentIdFromItem(item) {
@@ -1047,10 +1277,12 @@ function getContentIdFromItem(item) {
 
 function getItemsQuantity(items) {
   if (!items) return 0;
+  const quantityField = getItemField('quantity');
   let qty = 0;
 
   items.forEach((item) => {
-    qty += item.quantity || 1;
+    const q = makeNumber((item || {})[quantityField]);
+    qty += q > 0 ? q : 1;
   });
 
   return qty;
@@ -1059,16 +1291,68 @@ function getItemsQuantity(items) {
 function getValueFromItems(items) {
   if (!items) return undefined;
   let value = 0;
+  let hasPrice = false;
 
   const priceField = getItemField('price');
   const quantityField = getItemField('quantity');
 
   items.forEach((item) => {
-    let price = makeNumber(item[priceField]);
-    value += item[quantityField] ? makeNumber(item[quantityField]) * price : price;
+    const it = item || {};
+    const price = makeNumber(it[priceField]);
+    // An item without a valid price must not turn the whole value into NaN.
+    if (price !== price) return;
+    const q = makeNumber(it[quantityField]);
+    value += q > 0 ? q * price : price;
+    hasPrice = true;
   });
 
-  return makeString(value);
+  return hasPrice ? makeString(value) : undefined;
+}
+
+// Returns the event time in seconds. Defaults to now; opt-in to the timestamp of the incoming event.
+function getEventTime() {
+  const now = Math.round(getTimestampMillis() / 1000);
+  if (!data.useEventTimestamp) return now;
+
+  let ts = makeNumber(eventData.event_time || eventData.event_timestamp || eventData.timestamp);
+  if (!ts || ts !== ts) return now;
+  // Milliseconds (13 digits) to seconds
+  if (ts > 99999999999) ts = ts / 1000;
+  ts = Math.round(ts);
+  // The API only accepts events from the last 7 days, and not from the future.
+  if (ts > now || now - ts > 7 * 24 * 3600) return now;
+  return ts;
+}
+
+// Advertiser-defined event name: letters, digits, "_" and "-", 1 to 100 characters.
+function isValidCustomEventName(name) {
+  const n = makeString(name || "");
+  if (n.length < 1 || n.length > 100) return false;
+  const allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+  return keepChars(n, allowed) === n;
+}
+
+// Fake "GREASE" brand injected by Chromium ("Not A Brand", "Not;A=Brand", "Not/A)Brand"...).
+function isFakeBrand(brand) {
+  const b = makeString(brand || "").toLowerCase();
+  return b.indexOf("not") === 0 && b.indexOf("brand") !== -1;
+}
+
+function getFullVersion(fullVersionList) {
+  let version;
+  if (getType(fullVersionList) === "array") {
+    for (let i = 0; i < fullVersionList.length && version === undefined; i++) {
+      const entry = fullVersionList[i];
+      if (entry && !isFakeBrand(entry.brand)) version = entry.version;
+    }
+  }
+  return version;
+}
+
+// Hashed values are arrays in the API payload but a single string in the pixel's pd[...] parameters.
+function pd(value) {
+  if (getType(value) === "array") return value[0];
+  return value;
 }
 
 function generateEventId() {
@@ -1084,7 +1368,8 @@ function determinateIsLoggingEnabled() {
 }
 
 function addParam(name, value) {
-  if (value) return "&" + name + "=" + enc(value.toString());
+  const present = value !== undefined && value !== null && value !== "";
+  if (present) return "&" + name + "=" + enc(value.toString());
   else return "";
 }
 
@@ -1206,6 +1491,21 @@ ___SERVER_PERMISSIONS___
                   {
                     "type": 1,
                     "string": "trace-id"
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "headerName"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "referer"
                   }
                 ]
               }
@@ -1393,6 +1693,8 @@ scenarios:
     const mockData = {};
     let actualSuccessCallback, httpBody;
 
+    mock('setCookie', () => {});
+
     mock('sendHttpRequest', (postUrl, response, options, body) => {
         actualSuccessCallback = response;
         httpBody = body;
@@ -1400,6 +1702,1448 @@ scenarios:
     });
 
     runCode(mockData);
+- name: Default user data is normalized before hashing
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {email_address: ' A@B.com ', gender: 'Female', address: {region: 'California', postal_code: '98101-1234'}}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.em).isEqualTo([h('a@b.com')]);
+    assertThat(evt.user_data.ge).isEqualTo([h('f')]);
+    assertThat(evt.user_data.st).isEqualTo([h('ca')]);
+    assertThat(evt.user_data.zp).isEqualTo([h('98101')]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Normalization phone gender birth date
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {phone_number: '+33 (0)6 12-34-56-78 ext 5', gender: 'Female', db: '1990-05-17'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.ph).isEqualTo([h('330612345678')]);
+    assertThat(evt.user_data.ge).isEqualTo([h('f')]);
+    assertThat(evt.user_data.db).isEqualTo([h('19900517')]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Normalization ambiguous birth date is left untouched
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {db: '17/05/1990'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.db).isEqualTo([h('17/05/1990')]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Normalization address fields
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {address: {city: "L'Ha\u00ff-les Roses", region: 'California', country: ' FR ', postal_code: '98101-1234'}}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.ct).isEqualTo([h('lha\u00ffles' + 'roses')]);
+    assertThat(evt.user_data.st).isEqualTo([h('ca')]);
+    assertThat(evt.user_data.country).isEqualTo([h('fr')]);
+    assertThat(evt.user_data.zp).isEqualTo([h('98101')]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Normalization alphanumeric postcode kept
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {address: {postal_code: 'SW1A 1AA'}}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.zp).isEqualTo([h('sw1a1aa')]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Normalization empty values are dropped never sent raw
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {phone_number: 'abc', address: {postal_code: ' - '}, email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.ph).isUndefined();
+    assertThat(evt.user_data.zp).isUndefined();
+    assertThat(evt.user_data.em).isEqualTo([h('a@b.com')]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Normalization arrays and already hashed values
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {email_address: [h('x'), 'A@b.com']}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.em).isEqualTo([h('x'), h('a@b.com')]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Valid custom event name is sent as is by default
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'my_custom_event', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('my_custom_event');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Invalid event name is sent as custom by default
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'gtm4wp.productClickEEC', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('custom');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Invalid event name is sent unchanged when passthrough
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'gtm4wp.productClickEEC', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'passthrough'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('gtm4wp.productClickEEC');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Unmapped event is sent as custom when enabled
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'my_custom_event', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'custom'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('custom');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Standard API event names are kept when custom is enabled
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'view_content', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'custom'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('view_content');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Manual mapping is never replaced by custom
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'foo', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'custom', mappingEvents: [{event: 'foo', pinterestApiEventName: 'MyEvt', pinterestPixelEventName: 'MyEvt'}]});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('MyEvt');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: event time is now by default
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', event_time: 1799999940, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.event_time).isEqualTo(1800000000);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: event time uses the event timestamp when enabled
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', event_time: 1799999940, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', useEventTimestamp: true});
+    const evt = body.data[0];
+    assertThat(evt.event_time).isEqualTo(1799999940);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: event time accepts milliseconds
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', event_timestamp: 1799999940000, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', useEventTimestamp: true});
+    const evt = body.data[0];
+    assertThat(evt.event_time).isEqualTo(1799999940);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: event time older than 7 days falls back to now
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', event_time: 1799000000, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', useEventTimestamp: true});
+    const evt = body.data[0];
+    assertThat(evt.event_time).isEqualTo(1800000000);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: event time in the future falls back to now
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', event_time: 1800000500, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', useEventTimestamp: true});
+    const evt = body.data[0];
+    assertThat(evt.event_time).isEqualTo(1800000000);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: event time invalid falls back to now
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', event_time: 'abc', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', useEventTimestamp: true});
+    const evt = body.data[0];
+    assertThat(evt.event_time).isEqualTo(1800000000);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel fake brand skipped single hash false kept
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', client_hints: {mobile: false, full_version_list: [{brand: 'Not A Brand', version: '99.0.0.0'}, {brand: 'Chromium', version: '120.1'}]}, user_data: {email_address: ['a@b.com', 'c@d.com']}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    const evt = body.data[0];
+    assertThat(pixelUrl.indexOf('ad[uaFullVersion]=120.1') !== -1).isEqualTo(true);
+    assertThat(pixelUrl.indexOf('ad[mobile]=false') !== -1).isEqualTo(true);
+    assertThat(pixelUrl.indexOf('pd[em]=' + h('a@b.com') + '&') !== -1 || pixelUrl.indexOf('pd[em]=' + h('a@b.com')) !== -1).isEqualTo(true);
+    assertThat(pixelUrl.indexOf('%2C') === -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel only a fake brand sends no uaFullVersion
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', client_hints: {full_version_list: [{brand: 'Not)A;Brand', version: '8'}]}, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    const evt = body.data[0];
+    assertThat(pixelUrl.indexOf('uaFullVersion') === -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Valid custom event name is kept when invalid only
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'TookSurvey', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'invalid_only'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('TookSurvey');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Custom name with dash and underscore is kept
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'took_survey-2', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'invalid_only'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('took_survey-2');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Name with a dot is sent as custom when invalid only
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'gtm4wp.productClickEEC', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'invalid_only'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('custom');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Name with a space is sent as custom when invalid only
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'took survey', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'invalid_only'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('custom');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Name longer than 100 characters is sent as custom when invalid only
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0a', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'invalid_only'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('custom');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Name of exactly 100 characters is kept when invalid only
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0abcdefghi0', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'invalid_only'});
+    const evt = body.data[0];
+    assertThat(evt.event_name.length).isEqualTo(100);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Standard and mapped events are untouched when invalid only
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'invalid_only'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('checkout');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Valid custom name is still sent as custom when always custom
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'TookSurvey', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', unmappedEventBehavior: 'custom'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('custom');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel events added in 2026 use the Pinterest Tag name
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'start_trial', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    const evt = body.data[0];
+    assertThat(pixelUrl.indexOf('?event=StartTrial&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Click cookie set from the epik URL parameter and sent as click id
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body;
+    const cookiesSet = [];
+    mock('getAllEventData', () => ({event_name: 'page_view', page_location: 'https://shop.com/?epik=CLICK1', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('generateRandom', () => 1234567890);
+    mock('getCookieValues', (name) => []);
+    mock('setCookie', (name, value, options) => { cookiesSet.push({name: name, value: value, options: options}); });
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    const set = cookiesSet.filter((c) => c.name === '_epik');
+    assertThat(set.length).isEqualTo(1);
+    assertThat(set[0].value).isEqualTo('CLICK1');
+    assertThat(evt.user_data.click_id).isEqualTo('CLICK1');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Click cookie existing cookie is kept and sent when the URL has no epik
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body;
+    const cookiesSet = [];
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('generateRandom', () => 1234567890);
+    mock('getCookieValues', (name) => (name === '_epik' ? ['CLICKCOOKIE'] : []));
+    mock('setCookie', (name, value, options) => { cookiesSet.push({name: name, value: value, options: options}); });
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.click_id).isEqualTo('CLICKCOOKIE');
+    assertThat(cookiesSet.filter((c) => c.name === '_epik')[0].value).isEqualTo('CLICKCOOKIE');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Click cookie not set when there is no click ID
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body;
+    const cookiesSet = [];
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('generateRandom', () => 1234567890);
+    mock('getCookieValues', (name) => []);
+    mock('setCookie', (name, value, options) => { cookiesSet.push({name: name, value: value, options: options}); });
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(cookiesSet.filter((c) => c.name === '_epik').length).isEqualTo(0);
+    assertThat(evt.user_data.click_id).isUndefined();
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel click ID is sent like in the API
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', page_location: 'https://shop.com/?epik=CLICK1', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => { callback(200, {}, ''); });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(pixelUrl.indexOf('pd[epik]=CLICK1') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel event id is sent only as ed event id deduplication
+  code: |-
+    const JSON = require('JSON');
+    let pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', event_id: 'EV1', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => { callback(200, {}, ''); });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(pixelUrl.indexOf('&event_id=') === -1).isEqualTo(true);
+    assertThat(pixelUrl.indexOf('&ed[event_id]=EV1') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel add payment info uses the Pinterest Tag name AddPaymentInfo
+  code: |-
+    const JSON = require('JSON');
+    let pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'add_payment_info', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => { callback(200, {}, ''); });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', eventType: 'standard', eventNameStandard: 'add_payment_info'});
+    assertThat(pixelUrl.indexOf('?event=AddPaymentInfo&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel add to wishlist uses the Pinterest Tag name AddToWishList
+  code: |-
+    const JSON = require('JSON');
+    let pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'add_to_wishlist', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => { callback(200, {}, ''); });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', eventType: 'standard', eventNameStandard: 'add_to_wishlist'});
+    assertThat(pixelUrl.indexOf('?event=AddToWishList&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel initiate checkout uses the Pinterest Tag name InitiateCheckout
+  code: |-
+    const JSON = require('JSON');
+    let pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => { callback(200, {}, ''); });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', eventType: 'standard', eventNameStandard: 'initiate_checkout'});
+    assertThat(pixelUrl.indexOf('?event=InitiateCheckout&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel subscribe uses the Pinterest Tag name Subscribe
+  code: |-
+    const JSON = require('JSON');
+    let pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => { callback(200, {}, ''); });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', eventType: 'standard', eventNameStandard: 'subscribe'});
+    assertThat(pixelUrl.indexOf('?event=Subscribe&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel view content uses the Pinterest Tag name ViewContent
+  code: |-
+    const JSON = require('JSON');
+    let pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => { callback(200, {}, ''); });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', eventType: 'standard', eventNameStandard: 'view_content'});
+    assertThat(pixelUrl.indexOf('?event=ViewContent&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Robustness missing event name does not crash
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.event_name).isEqualTo('custom');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Robustness items that is not an array is ignored
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', items: {a: 1}, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.custom_data.contents).isUndefined();
+    assertThat(evt.custom_data.content_ids).isUndefined();
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Robustness null item does not crash
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', items: [null, {item_id: 'a', price: 10}], user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.custom_data.content_ids).isEqualTo(['a']);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Items string quantities and prices are summed correctly
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', items: [{item_id: 'a', price: 10, quantity: '2'}, {item_id: 'b', price: '5', quantity: '3'}], user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.custom_data.num_items).isEqualTo(5);
+    assertThat(evt.custom_data.value).isEqualTo('35');
+    assertThat(evt.custom_data.contents[0].quantity).isEqualTo(2);
+    assertThat(evt.custom_data.contents[1].item_price).isEqualTo('5');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Items missing price does not produce NaN or undefined
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', items: [{item_id: 'a'}], user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.custom_data.value).isUndefined();
+    assertThat(evt.custom_data.contents[0].item_price).isUndefined();
+    assertThat(evt.custom_data.contents[0].id).isEqualTo('a');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Items item without id is left out of content ids
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', items: [{price: 1}, {item_id: 'b', price: 2}], user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.custom_data.content_ids).isEqualTo(['b']);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Items name category and brand are sent in contents
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', items: [{item_id: 'a', price: 10, quantity: 1, item_name: 'Shirt', item_category: 'Clothes', item_brand: 'Acme'}, {item_id: 'b', price: 5}], user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.custom_data.contents[0].item_name).isEqualTo('Shirt');
+    assertThat(evt.custom_data.contents[0].item_category).isEqualTo('Clothes');
+    assertThat(evt.custom_data.contents[0].item_brand).isEqualTo('Acme');
+    assertThat(evt.custom_data.contents[1].item_name).isUndefined();
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Hash an already hashed uppercase value is sent in lowercase
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', user_data: {email_address: h('x').toUpperCase()}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    const evt = body.data[0];
+    assertThat(evt.user_data.em).isEqualTo([h('x')]);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: event time a decimal timestamp is rounded to an integer
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', event_time: 1799999940.6, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', useEventTimestamp: true});
+    const evt = body.data[0];
+    assertThat(evt.event_time).isEqualTo(1799999941);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Robustness screen resolution that is not a string does not crash the pixel
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', screen_resolution: 1920, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    const evt = body.data[0];
+    assertThat(pixelUrl.indexOf('ad[sw]') === -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel a null item does not crash
+  code: |-
+    const JSON = require('JSON');
+    const sha256Sync = require('sha256Sync');
+    const h = (v) => sha256Sync(v, {outputEncoding: 'hex'});
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'purchase', items: [null, {item_id: 'a', item_name: 'Shirt', price: 10}], user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    const evt = body.data[0];
+    assertThat(pixelUrl.indexOf('[1][product_name]=Shirt') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Test mode does not send the pixel
+  code: |-
+    const JSON = require('JSON');
+    let pixelUrl, apiUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      apiUrl = url;
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', testMode: true});
+    assertThat(apiUrl.indexOf('?test=true') !== -1).isEqualTo(true);
+    assertThat(pixelUrl).isUndefined();
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 view item is sent as view content ViewContent in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'view_item', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('view_content');
+    assertThat(pixelUrl.indexOf('?event=ViewContent&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 begin checkout is sent as initiate checkout InitiateCheckout in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'begin_checkout', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('initiate_checkout');
+    assertThat(pixelUrl.indexOf('?event=InitiateCheckout&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 add payment info is sent as add payment info AddPaymentInfo in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'add_payment_info', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('add_payment_info');
+    assertThat(pixelUrl.indexOf('?event=AddPaymentInfo&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 add to wishlist is sent as add to wishlist AddToWishList in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'add_to_wishlist', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('add_to_wishlist');
+    assertThat(pixelUrl.indexOf('?event=AddToWishList&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 add shipping info is sent as initiate checkout InitiateCheckout in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'add_shipping_info', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('initiate_checkout');
+    assertThat(pixelUrl.indexOf('?event=InitiateCheckout&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 select item is sent as view content ViewContent in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'select_item', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('view_content');
+    assertThat(pixelUrl.indexOf('?event=ViewContent&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 select promotion is sent as view content ViewContent in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'select_promotion', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('view_content');
+    assertThat(pixelUrl.indexOf('?event=ViewContent&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 view promotion is sent as view content ViewContent in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'view_promotion', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('view_content');
+    assertThat(pixelUrl.indexOf('?event=ViewContent&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 refund is sent as custom Custom in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'refund', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('custom');
+    assertThat(pixelUrl.indexOf('?event=Custom&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 remove from cart is sent as custom Custom in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'remove_from_cart', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('custom');
+    assertThat(pixelUrl.indexOf('?event=Custom&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 view cart is sent as custom Custom in the pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'view_cart', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(body.data[0].event_name).isEqualTo('custom');
+    assertThat(pixelUrl.indexOf('?event=Custom&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 contact is sent as contact
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'contact', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    assertThat(body.data[0].event_name).isEqualTo('contact');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 submit application is sent as submit application
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'submit_application', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    assertThat(body.data[0].event_name).isEqualTo('submit_application');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: GA4 find location is sent as find location
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'find_location', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    assertThat(body.data[0].event_name).isEqualTo('find_location');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: viewcontent is sent as view content
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'viewcontent', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    assertThat(body.data[0].event_name).isEqualTo('view_content');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Standard names are lowercased
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: '  Checkout ', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit'});
+    assertThat(body.data[0].event_name).isEqualTo('checkout');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel null entry in full version list does not crash
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', client_hints: {full_version_list: [null, {brand: 'Chromium', version: '120.1'}]}, user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T'});
+    assertThat(pixelUrl.indexOf('ad[uaFullVersion]=120.1') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Override mapping with an empty pixel name keeps the default pixel name
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl, apiUrl;
+    mock('getAllEventData', () => ({event_name: 'sign_up', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      apiUrl = url;
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', mappingEvents: [{event: 'newsletter_signup', pinterestApiEventName: 'signup'}]});
+    assertThat(body.data[0].event_name).isEqualTo('signup');
+    assertThat(pixelUrl.indexOf('?event=Signup&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Override mapping pixel name is used when filled
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl, apiUrl;
+    mock('getAllEventData', () => ({event_name: 'sign_up', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      apiUrl = url;
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', mappingEvents: [{event: 'newsletter_signup', pinterestApiEventName: 'signup', pinterestPixelEventName: 'Lead'}]});
+    assertThat(pixelUrl.indexOf('?event=Lead&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Test request as the string true is a test and sends no pixel
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl, apiUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      apiUrl = url;
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', testMode: 'true'});
+    assertThat(apiUrl.indexOf('?test=true') !== -1).isEqualTo(true);
+    assertThat(pixelUrl).isUndefined();
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Test request as the string false is not a test
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl, apiUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      apiUrl = url;
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', testMode: 'false'});
+    assertThat(apiUrl.indexOf('test=true') === -1).isEqualTo(true);
+    assertThat(pixelUrl.indexOf('?event=PageVisit&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Pixel is not sent for an app action source
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl, apiUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      apiUrl = url;
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', eventType: 'inherit', sendPixelRequest: true, tagId: 'T', actionSource: 'app_ios'});
+    assertThat(body.data[0].action_source).isEqualTo('app_ios');
+    assertThat(pixelUrl).isUndefined();
+    assertApi('gtmOnSuccess').wasCalled();
+- name: Standard event picked in the list can be any API event
+  code: |-
+    const JSON = require('JSON');
+    let body, pixelUrl, apiUrl;
+    mock('getAllEventData', () => ({event_name: 'page_view', user_data: {email_address: 'a@b.com'}}));
+    mock('getTimestampMillis', () => 1800000000000);
+    mock('getCookieValues', () => []);
+    mock('setCookie', () => {});
+    mock('getContainerVersion', () => ({}));
+    mock('sendHttpRequest', (url, callback, options, reqBody) => {
+      apiUrl = url;
+      body = JSON.parse(reqBody);
+      callback(200, {}, '');
+    });
+    mock('sendPixelFromBrowser', (url) => { pixelUrl = url; });
+    runCode({advertiserId: '123', sendPixelRequest: true, tagId: 'T', eventType: 'standard', eventNameStandard: 'submit_application'});
+    assertThat(body.data[0].event_name).isEqualTo('submit_application');
+    assertThat(pixelUrl.indexOf('?event=SubmitApplication&') !== -1).isEqualTo(true);
+    assertApi('gtmOnSuccess').wasCalled();
 setup: ''
 
 
